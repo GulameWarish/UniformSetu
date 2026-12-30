@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { Category, PublicProduct } from '../types/database';
 
-const FALLBACK_CATEGORIES: Category[] = [
+const CURATED_CATEGORIES: Category[] = [
   { id: 'cat-1', name: 'School Uniform', slug: 'school-uniform', description: null, image_url: null, sort_order: 1, is_active: true, created_at: '', updated_at: '' },
   { id: 'cat-2', name: 'Polo T-Shirts', slug: 'polo-t-shirts', description: null, image_url: null, sort_order: 2, is_active: true, created_at: '', updated_at: '' },
   { id: 'cat-3', name: 'Sports Uniform', slug: 'sports-uniform', description: null, image_url: null, sort_order: 3, is_active: true, created_at: '', updated_at: '' },
@@ -10,7 +10,7 @@ const FALLBACK_CATEGORIES: Category[] = [
   { id: 'cat-5', name: 'School Tie', slug: 'school-tie', description: null, image_url: null, sort_order: 5, is_active: true, created_at: '', updated_at: '' },
 ];
 
-const FALLBACK_PRODUCTS: PublicProduct[] = [
+export const CURATED_PRODUCTS: PublicProduct[] = [
   {
     id: 'prod-pink-polo',
     name: 'Pink School Polo T-Shirt',
@@ -119,6 +119,7 @@ const FALLBACK_PRODUCTS: PublicProduct[] = [
     product_images: [{ id: 'img-6', product_id: 'prod-red-sports', image_url: '/products/red-sports-uniform.jpg', storage_path: null, alt_text: 'Red Sports Uniform', is_primary: true, sort_order: 0, created_at: '' }],
     public_catalog_variants: [
       { id: 'v-14', product_id: 'prod-red-sports', sku: 'SP-RED-28', size: '28', color: 'Red', fabric: null, selling_price: 510, discount_price: null, is_active: true },
+      { id: 'v-14b', product_id: 'prod-red-sports', sku: 'SP-RED-32', size: '32', color: 'Red', fabric: null, selling_price: 540, discount_price: null, is_active: true },
     ],
   },
   {
@@ -131,7 +132,7 @@ const FALLBACK_PRODUCTS: PublicProduct[] = [
     product_type: 'Track Suit',
     brand: 'UniformSetu',
     fabric: 'Super Poly / Micro Fleece',
-    is_featured: false,
+    is_featured: true,
     categories: { id: 'cat-4', name: 'Track Suit', slug: 'track-suit' },
     product_images: [{ id: 'img-7', product_id: 'prod-black-tracksuit', image_url: '/products/black-tracksuit.jpg', storage_path: null, alt_text: 'Black Tracksuit', is_primary: true, sort_order: 0, created_at: '' }],
     public_catalog_variants: [
@@ -242,10 +243,27 @@ const FALLBACK_PRODUCTS: PublicProduct[] = [
     ],
   },
   {
+    id: 'prod-maroon-crest-long-tie',
+    name: 'Maroon Institutional Long School Tie',
+    slug: 'maroon-institutional-long-tie',
+    product_code: 'TIE-MRN-04',
+    category_id: 'cat-5',
+    description: 'Classic full-length maroon school tie with golden woven institutional emblem.',
+    product_type: 'School Tie',
+    brand: 'UniformSetu',
+    fabric: 'Woven Twill',
+    is_featured: false,
+    categories: { id: 'cat-5', name: 'School Tie', slug: 'school-tie' },
+    product_images: [{ id: 'img-14b', product_id: 'prod-maroon-crest-long-tie', image_url: '/products/maroon-crest-tie.jpg', storage_path: null, alt_text: 'Maroon Institutional Tie', is_primary: true, sort_order: 0, created_at: '' }],
+    public_catalog_variants: [
+      { id: 'v-22b', product_id: 'prod-maroon-crest-long-tie', sku: 'TIE-LNG-STD', size: 'Standard', color: 'Maroon', fabric: null, selling_price: 140, discount_price: null, is_active: true },
+    ],
+  },
+  {
     id: 'prod-ties-collection',
     name: 'Custom Woven Striped School Ties (Multi-Color)',
     slug: 'custom-striped-school-ties',
-    product_code: 'TIE-MIX-04',
+    product_code: 'TIE-MIX-05',
     category_id: 'cat-5',
     description: 'Custom-woven diagonal striped ties in navy, sky blue, grey, maroon, and black.',
     product_type: 'School Tie',
@@ -253,7 +271,7 @@ const FALLBACK_PRODUCTS: PublicProduct[] = [
     fabric: 'Woven Polyester',
     is_featured: false,
     categories: { id: 'cat-5', name: 'School Tie', slug: 'school-tie' },
-    product_images: [{ id: 'img-14', product_id: 'prod-ties-collection', image_url: '/products/striped-ties-collection.jpg', storage_path: null, alt_text: 'Striped Ties Collection', is_primary: true, sort_order: 0, created_at: '' }],
+    product_images: [{ id: 'img-15', product_id: 'prod-ties-collection', image_url: '/products/striped-ties-collection.jpg', storage_path: null, alt_text: 'Striped Ties Collection', is_primary: true, sort_order: 0, created_at: '' }],
     public_catalog_variants: [
       { id: 'v-23', product_id: 'prod-ties-collection', sku: 'TIE-MIX-STD', size: 'Standard', color: 'Multi', fabric: null, selling_price: 110, discount_price: null, is_active: true },
     ],
@@ -261,14 +279,14 @@ const FALLBACK_PRODUCTS: PublicProduct[] = [
 ];
 
 export function usePublicCatalog() {
-  const [products, setProducts] = useState<PublicProduct[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<PublicProduct[]>(CURATED_PRODUCTS);
+  const [categories, setCategories] = useState<Category[]>(CURATED_CATEGORIES);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
-      setCategories(FALLBACK_CATEGORIES);
-      setProducts(FALLBACK_PRODUCTS);
+      setCategories(CURATED_CATEGORIES);
+      setProducts(CURATED_PRODUCTS);
       setLoading(false);
       return;
     }
@@ -301,8 +319,16 @@ export function usePublicCatalog() {
       if (!cancelled) {
         const dbCats = (!catRes.error && catRes.data ? catRes.data : []) as Category[];
         const dbProds = (!prodRes.error && prodRes.data ? prodRes.data : []) as unknown as PublicProduct[];
-        setCategories(dbCats.length > 0 ? dbCats : FALLBACK_CATEGORIES);
-        setProducts(dbProds.length > 0 ? dbProds : FALLBACK_PRODUCTS);
+
+        // Merge live Supabase products with curated 15-image catalog by product_code
+        const seenCodes = new Set(dbProds.map((p) => p.product_code));
+        const mergedProducts = [
+          ...dbProds,
+          ...CURATED_PRODUCTS.filter((cp) => !seenCodes.has(cp.product_code)),
+        ];
+
+        setCategories(dbCats.length > 0 ? dbCats : CURATED_CATEGORIES);
+        setProducts(mergedProducts);
         setLoading(false);
       }
     }

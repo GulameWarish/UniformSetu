@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { EnquiryBagProvider } from './context/EnquiryBagContext';
 import { PublicLayout } from './components/PublicLayout';
 import { AdminLayout } from './components/AdminLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -33,7 +34,8 @@ export function App() {
   return (
     <AuthProvider>
       <ToastProvider>
-        <BrowserRouter>
+        <EnquiryBagProvider>
+          <BrowserRouter>
           <Routes>
             {/* Public Website Routes */}
             <Route element={<PublicLayout />}>
@@ -150,6 +152,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
+        </EnquiryBagProvider>
       </ToastProvider>
     </AuthProvider>
   );

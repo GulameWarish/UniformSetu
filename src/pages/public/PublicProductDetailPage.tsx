@@ -1,19 +1,42 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, MessageSquare, ShieldCheck, Shirt } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { ArrowLeft, MessageSquare, ShoppingBag, Check } from 'lucide-react';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { CURATED_PRODUCTS } from '../../hooks/usePublicCatalog';
 import type { PublicProduct } from '../../types/database';
+import { formatCurrency } from '../../lib/utils';
 import { EnquiryModal } from '../../components/EnquiryModal';
+import { useEnquiryBag } from '../../context/EnquiryBagContext';
+import { useToast } from '../../context/ToastContext';
 
 export function PublicProductDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { addItem, setIsOpen: openBag } = useEnquiryBag();
+  const { showToast } = useToast();
+
   const [product, setProduct] = useState<PublicProduct | null>(null);
   const [activeImage, setActiveImage] = useState<string | null>(null);
+  const [selectedSize, setSelectedSize] = useState<string>('');
+  const [selectedColor, setSelectedColor] = useState<string>('');
+  const [qty, setQty] = useState(25);
   const [loading, setLoading] = useState(true);
   const [showEnquiry, setShowEnquiry] = useState(false);
 
   useEffect(() => {
     if (!id) return;
+
+    const curatedMatch = CURATED_PRODUCTS.find((p) => p.id === id || p.slug === id);
+    if (!isSupabaseConfigured || curatedMatch) {
+      if (curatedMatch) {
+        setProduct(curatedMatch);
+        setActiveImage(curatedMatch.product_images?.[0]?.image_url ?? null);
+        setSelectedSize(curatedMatch.public_catalog_variants?.[0]?.size ?? 'Standard');
+        setSelectedColor(curatedMatch.public_catalog_variants?.[0]?.color ?? 'Standard');
+        setLoading(false);
+        if (!isSupabaseConfigured) return;
+      }
+    }
+
     supabase
       .from('products')
       .select(
@@ -29,29 +52,32 @@ export function PublicProductDetailPage() {
       .eq('is_public', true)
       .maybeSingle()
       .then(({ data }) => {
-        const prod = data as unknown as PublicProduct | null;
-        setProduct(prod);
-        const imgs = prod?.product_images ?? [];
-        const primary = imgs.find((i) => i.is_primary) ?? imgs[0];
-        setActiveImage(primary?.image_url ?? null);
+        if (data) {
+          const prod = data as unknown as PublicProduct;
+          setProduct(prod);
+          const imgs = prod.product_images ?? [];
+          const primary = imgs.find((i) => i.is_primary) ?? imgs[0];
+          setActiveImage(primary?.image_url ?? null);
+          setSelectedSize(prod.public_catalog_variants?.[0]?.size ?? 'Standard');
+          setSelectedColor(prod.public_catalog_variants?.[0]?.color ?? 'Standard');
+        }
         setLoading(false);
       });
   }, [id]);
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto px-4 py-16">
-        <div className="h-96 rounded-3xl bg-slate-200 animate-pulse" />
+      <div className="pt-28 max-w-6xl mx-auto px-4 py-16">
+        <div className="h-96 rounded-3xl bg-white/5 animate-pulse" />
       </div>
     );
   }
 
   if (!product) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-20 text-center">
-        <h1 className="text-2xl font-bold text-slate-900">Product Not Found</h1>
-        <p className="text-slate-600 mt-2">This uniform may have been archived or moved.</p>
-        <Link to="/products" className="inline-block mt-6 px-5 py-2.5 rounded-xl bg-[#0F2A4A] text-white text-sm font-semibold">
+      <div className="pt-32 max-w-4xl mx-auto px-4 py-20 text-center">
+        <h1 className="font-editorial text-3xl font-semibold text-white">Product Not Found</h1>
+        <Link to="/products" className="inline-block mt-6 px-6 py-3 rounded-full bg-amber-400 text-black text-xs font-semibold">
           Back to Catalog
         </Link>
       </div>
@@ -62,118 +88,145 @@ export function PublicProductDetailPage() {
   const variants = product.public_catalog_variants ?? [];
   const sizes = Array.from(new Set(variants.map((v) => v.size)));
   const colors = Array.from(new Set(variants.map((v) => v.color)));
+  const activeVar = variants.find((v) => v.size === selectedSize && v.color === selectedColor) ?? variants[0];
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <Link to="/products" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-[#0F2A4A] mb-6">
-        <ArrowLeft className="w-4 h-4" /> Back to Products
+    <div className="pt-28 pb-20 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+      <Link to="/products" className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-300 hover:text-amber-300 mb-6">
+        <ArrowLeft className="w-4 h-4" /> Back to Collections
       </Link>
 
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-2 gap-10">
-        {/* Gallery */}
-        <div>
-          <div className="aspect-square rounded-2xl bg-slate-100 overflow-hidden border border-slate-200">
-            {activeImage ? (
+      <div className="rounded-3xl overflow-hidden border border-white/15 grid grid-cols-1 lg:grid-cols-12 bg-[#14070c] shadow-2xl">
+        {/* Left: Studio Image */}
+        <div className="lg:col-span-6 p-6">
+          <div className="aspect-[4/5] rounded-2xl bg-black/40 overflow-hidden border border-white/10">
+            {activeImage && (
               <img src={activeImage} alt={product.name} className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-slate-400">
-                <Shirt className="w-16 h-16 mb-2" />
-                <span className="text-sm">No image uploaded</span>
-              </div>
             )}
           </div>
           {images.length > 1 && (
-            <div className="mt-4 flex gap-3 overflow-x-auto pb-1">
+            <div className="mt-4 flex gap-3 overflow-x-auto">
               {images.map((img) => (
                 <button
                   key={img.id}
                   type="button"
                   onClick={() => setActiveImage(img.image_url)}
-                  className={`w-20 h-20 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                    activeImage === img.image_url ? 'border-[#0F2A4A]' : 'border-slate-200'
+                  className={`w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
+                    activeImage === img.image_url ? 'border-amber-400' : 'border-white/15'
                   }`}
                 >
-                  <img src={img.image_url} alt={img.alt_text || product.name} className="w-full h-full object-cover" />
+                  <img src={img.image_url} alt={product.name} className="w-full h-full object-cover" />
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Info */}
-        <div className="flex flex-col">
-          <div className="flex items-center gap-2 text-xs font-semibold text-amber-700 uppercase tracking-wider">
-            <span>{product.categories?.name || product.product_type}</span>
-            <span>•</span>
-            <span>Code: {product.product_code}</span>
-          </div>
-          <h1 className="text-3xl font-extrabold text-[#0F2A4A] mt-2">{product.name}</h1>
-          <p className="text-slate-600 mt-4 leading-relaxed">
-            {product.description || 'Crafted with breathable, colorfast fabric tailored for daily school wear.'}
-          </p>
+        {/* Right: Warm Cream Panel */}
+        <div className="lg:col-span-6 bg-[#FAF6F0] text-[#1c1316] p-6 sm:p-10 flex flex-col justify-between">
+          <div className="space-y-5">
+            <div className="flex items-center justify-between text-xs uppercase tracking-[0.2em] text-rose-800 font-bold">
+              <span>{product.categories?.name || product.product_type}</span>
+              <span className="font-mono text-stone-500">{product.product_code}</span>
+            </div>
 
-          <div className="mt-6 space-y-4 border-t border-slate-100 pt-6 text-sm">
-            {product.fabric && (
+            <h1 className="font-editorial text-3xl sm:text-4xl font-semibold text-[#1a0910]">
+              {product.name}
+            </h1>
+
+            {activeVar?.selling_price ? (
+              <p className="text-xl font-bold text-[#2A0813]">{formatCurrency(activeVar.selling_price)}</p>
+            ) : null}
+
+            <p className="text-sm text-stone-700 leading-relaxed">{product.description}</p>
+
+            {colors.length > 0 && (
               <div>
-                <span className="font-semibold text-slate-700">Fabric: </span>
-                <span className="text-slate-600">{product.fabric}</span>
+                <span className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">Colors</span>
+                <div className="flex flex-wrap gap-2">
+                  {colors.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setSelectedColor(c)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer inline-flex items-center gap-1 ${
+                        selectedColor === c ? 'bg-[#2A0813] text-white border-[#2A0813]' : 'bg-white text-stone-700 border-stone-300'
+                      }`}
+                    >
+                      {selectedColor === c && <Check className="w-3 h-3" />} {c}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
-            <div>
-              <span className="block font-semibold text-slate-700 mb-2">Available Sizes</span>
-              <div className="flex flex-wrap gap-2">
-                {sizes.length > 0 ? (
-                  sizes.map((s) => (
-                    <span key={s} className="px-3 py-1 rounded-lg bg-slate-100 text-slate-800 font-medium text-xs">
+            {sizes.length > 0 && (
+              <div>
+                <span className="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">Sizes</span>
+                <div className="flex flex-wrap gap-2">
+                  {sizes.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setSelectedSize(s)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                        selectedSize === s ? 'bg-[#2A0813] text-white border-[#2A0813]' : 'bg-white text-stone-700 border-stone-300'
+                      }`}
+                    >
                       {s}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-slate-500 text-xs">Custom sizes available on order</span>
-                )}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            <div>
-              <span className="block font-semibold text-slate-700 mb-2">Available Colors</span>
-              <div className="flex flex-wrap gap-2">
-                {colors.length > 0 ? (
-                  colors.map((c) => (
-                    <span key={c} className="px-3 py-1 rounded-lg border border-slate-200 text-slate-800 font-medium text-xs">
-                      {c}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-slate-500 text-xs">School-specific colors available</span>
-                )}
+            <div className="grid grid-cols-2 gap-4 pt-3 border-t border-stone-200 text-xs">
+              <div>
+                <span className="text-stone-500 block">Fabric</span>
+                <span className="font-semibold">{product.fabric || 'School-Grade Cotton Blend'}</span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Quantity</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={qty}
+                  onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
+                  className="mt-1 w-24 rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-semibold"
+                />
               </div>
             </div>
           </div>
 
-          <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row gap-3">
+          <div className="mt-8 pt-5 border-t border-stone-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                addItem({
+                  product,
+                  size: selectedSize || sizes[0] || 'Standard',
+                  color: selectedColor || colors[0] || 'Standard',
+                  quantity: qty,
+                });
+                showToast(`${product.name} added to Enquiry Bag`, 'success');
+                openBag(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-[#2A0813] text-white text-xs font-semibold cursor-pointer"
+            >
+              <ShoppingBag className="w-4 h-4" /> Add to Enquiry
+            </button>
             <button
               type="button"
               onClick={() => setShowEnquiry(true)}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#0F2A4A] text-white font-semibold hover:bg-[#163a66] transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-full bg-gradient-to-r from-rose-600 to-amber-500 text-white text-xs font-semibold cursor-pointer"
             >
-              <MessageSquare className="w-4 h-4" />
-              Enquire for School / Bulk Order
+              <MessageSquare className="w-4 h-4" /> Request Bulk Quote
             </button>
-          </div>
-
-          <div className="mt-5 flex items-center gap-2 text-xs text-slate-500">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Custom school logo embroidery & institutional pricing available.</span>
           </div>
         </div>
       </div>
 
-      <EnquiryModal
-        isOpen={showEnquiry}
-        onClose={() => setShowEnquiry(false)}
-        productName={product.name}
-      />
+      <EnquiryModal isOpen={showEnquiry} onClose={() => setShowEnquiry(false)} productName={product.name} />
     </div>
   );
 }
