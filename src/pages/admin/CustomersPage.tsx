@@ -13,7 +13,7 @@ export function CustomersPage() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [schoolId, setSchoolId] = useState('');
+  const [schoolInput, setSchoolInput] = useState('');
   const [address, setAddress] = useState('');
 
   const load = async () => {
@@ -29,13 +29,32 @@ export function CustomersPage() {
     load();
   }, []);
 
+  const resolveOrCreateSchoolId = async (schoolNameText: string): Promise<string | null> => {
+    const clean = schoolNameText.trim();
+    if (!clean) return null;
+    const existing = schools.find((s) => s.school_name.toLowerCase() === clean.toLowerCase());
+    if (existing) return existing.id;
+
+    const code = `${clean.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5)}-${Math.floor(100 + Math.random() * 900)}`;
+    const { data, error } = await supabase
+      .from('schools')
+      .insert({ school_name: clean, school_code: code, is_active: true })
+      .select('id')
+      .single();
+
+    if (error || !data) return null;
+    return data.id;
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    const resolvedSchoolId = await resolveOrCreateSchoolId(schoolInput);
+
     const { error } = await supabase.from('customers').insert({
       customer_name: name.trim(),
       phone: phone.trim(),
       email: email.trim() || null,
-      school_id: schoolId || null,
+      school_id: resolvedSchoolId,
       address: address.trim() || null,
     });
     if (error) showToast(error.message, 'error');
@@ -44,7 +63,7 @@ export function CustomersPage() {
       setName('');
       setPhone('');
       setEmail('');
-      setSchoolId('');
+      setSchoolInput('');
       setAddress('');
       load();
     }
@@ -53,7 +72,8 @@ export function CustomersPage() {
   const filtered = customers.filter(
     (c) =>
       c.customer_name.toLowerCase().includes(search.toLowerCase()) ||
-      c.phone.includes(search)
+      c.phone.includes(search) ||
+      (c.schools?.school_name ?? '').toLowerCase().includes(search.toLowerCase())
   );
 
   return (
@@ -85,18 +105,20 @@ export function CustomersPage() {
           onChange={(e) => setEmail(e.target.value)}
           className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
         />
-        <select
-          value={schoolId}
-          onChange={(e) => setSchoolId(e.target.value)}
-          className="rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
-        >
-          <option value="">Select School</option>
-          {schools.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.school_name}
-            </option>
-          ))}
-        </select>
+        <div>
+          <input
+            list="customer-schools-list"
+            placeholder="Type or Select School..."
+            value={schoolInput}
+            onChange={(e) => setSchoolInput(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+          />
+          <datalist id="customer-schools-list">
+            {schools.map((s) => (
+              <option key={s.id} value={s.school_name} />
+            ))}
+          </datalist>
+        </div>
         <input
           placeholder="Address"
           value={address}

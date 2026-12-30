@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, Truck, Lock, XCircle, X, Loader2 } from 'lucide-react';
+import { Plus, Truck, Lock, XCircle, X, Loader2, Edit2, Trash2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { formatCurrency, formatDateTime } from '../../lib/utils';
 import { useToast } from '../../context/ToastContext';
-import type { Customer, Order, ProductVariant, School } from '../../types/database';
+import type { Customer, Order, OrderStatus, PaymentStatus, ProductVariant, School } from '../../types/database';
 
 interface VariantOption extends ProductVariant {
   products: { name: string };
@@ -17,9 +17,13 @@ export function OrdersPage() {
   const [variants, setVariants] = useState<VariantOption[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [showCreate, setShowCreate] = useState(false);
-  const [schoolId, setSchoolId] = useState('');
-  const [customerId, setCustomerId] = useState('');
+  const [showModal, setShowModal] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+
+  const [schoolInput, setSchoolInput] = useState('');
+  const [customerInput, setCustomerInput] = useState('');
+  const [orderStatus, setOrderStatus] = useState<OrderStatus>('Pending');
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('Unpaid');
   const [discount, setDiscount] = useState(0);
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<{ variant_id: string; qty: number; unit_price: number }[]>([
@@ -61,6 +65,65 @@ export function OrdersPage() {
     };
   }, [loadData]);
 
+  const openCreateModal = () => {
+    setEditingOrder(null);
+    setSchoolInput('');
+    setCustomerInput('');
+    setOrderStatus('Pending');
+    setPaymentStatus('Unpaid');
+    setDiscount(0);
+    setNotes('');
+    setItems([{ variant_id: '', qty: 1, unit_price: 0 }]);
+    setShowModal(true);
+  };
+
+  const openEditModal = (order: Order) => {
+    setEditingOrder(order);
+    setSchoolInput(order.schools?.school_name || '');
+    setCustomerInput(order.customers?.customer_name || '');
+    setOrderStatus(order.order_status);
+    setPaymentStatus(order.payment_status);
+    setDiscount(Number(order.discount || 0));
+    setNotes(order.notes || '');
+    setItems(
+      (order.order_items ?? []).length > 0
+        ? (order.order_items ?? []).map((oi) => ({
+            variant_id: oi.variant_id,
+            qty: oi.ordered_qty,
+            unit_price: Number(oi.unit_price),
+          }))
+        : [{ variant_id: '', qty: 1, unit_price: 0 }]
+    );
+    setShowModal(true);
+  };
+
+  const resolveOrCreateSchoolId = async (text: string): Promise<string | null> => {
+    const clean = text.trim();
+    if (!clean) return null;
+    const found = schools.find((s) => s.school_name.toLowerCase() === clean.toLowerCase());
+    if (found) return found.id;
+    const code = `${clean.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 5)}-${Math.floor(100 + Math.random() * 900)}`;
+    const { data } = await supabase
+      .from('schools')
+      .insert({ school_name: clean, school_code: code, is_active: true })
+      .select('id')
+      .single();
+    return data?.id ?? null;
+  };
+
+  const resolveOrCreateCustomerId = async (text: string, resolvedSchoolId: string | null): Promise<string | null> => {
+    const clean = text.trim();
+    if (!clean) return null;
+    const found = customers.find((c) => c.customer_name.toLowerCase() === clean.toLowerCase());
+    if (found) return found.id;
+    const { data } = await supabase
+      .from('customers')
+      .insert({ customer_name: clean, phone: 'N/A', school_id: resolvedSchoolId })
+      .select('id')
+      .single();
+    return data?.id ?? null;
+  };
+
   const handleVariantChange = (idx: number, variantId: string) => {
     const found = variants.find((v) => v.id === variantId);
     setItems((prev) =>
@@ -70,7 +133,7 @@ export function OrdersPage() {
     );
   };
 
-  const handleCreateOrder = async (e: React.FormEvent) => {
+  const handleSaveOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     const validItems = items.filter((i) => i.variant_id && i.qty > 0);
     if (!validItems.length) {
@@ -79,16 +142,66 @@ export function OrdersPage() {
     }
 
     setSaving(true);
+    const resolvedSchoolId = await resolveOrCreateSchoolId(schoolInput);
+    const resolvedCustomerId = await resolveOrCreateCustomerId(customerInput, resolvedSchoolId);
+
     const subtotal = validItems.reduce((sum, i) => sum + i.qty * i.unit_price, 0);
     const totalAmount = Math.max(0, subtotal - discount);
-    const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
 
+    if (editingOrder) {
+      const { error: updErr } = await supabase
+        .from('orders')
+        .update({
+          school_id: resolvedSchoolId,
+          customer_id: resolvedCustomerId,
+          order_status: orderStatus,
+          payment_status: paymentStatus,
+          subtotal,
+          discount,
+          total_amount: totalAmount,
+          notes: notes.trim() || null,
+        })
+        .eq('id', editingOrder.id);
+
+      if (updErr) {
+        setSaving(false);
+        showToast(updErr.message, 'error');
+        return;
+      }
+
+      if (!editingOrder.stock_deducted) {
+        await supabase.from('order_items').delete().eq('order_id', editingOrder.id);
+        await supabase.from('order_items').insert(
+          validItems.map((i) => {
+            const v = variants.find((vr) => vr.id === i.variant_id)!;
+            return {
+              order_id: editingOrder.id,
+              product_id: v.product_id,
+              variant_id: v.id,
+              ordered_qty: i.qty,
+              unit_price: i.unit_price,
+              total_price: i.qty * i.unit_price,
+            };
+          })
+        );
+      }
+
+      setSaving(false);
+      showToast(`Order ${editingOrder.order_number} updated!`, 'success');
+      setShowModal(false);
+      loadData();
+      return;
+    }
+
+    const orderNumber = `ORD-${Date.now().toString().slice(-6)}`;
     const { data: order, error: ordErr } = await supabase
       .from('orders')
       .insert({
         order_number: orderNumber,
-        school_id: schoolId || null,
-        customer_id: customerId || null,
+        school_id: resolvedSchoolId,
+        customer_id: resolvedCustomerId,
+        order_status: orderStatus,
+        payment_status: paymentStatus,
         subtotal,
         discount,
         total_amount: totalAmount,
@@ -123,8 +236,7 @@ export function OrdersPage() {
     }
 
     showToast(`Order ${orderNumber} created!`, 'success');
-    setShowCreate(false);
-    setItems([{ variant_id: '', qty: 1, unit_price: 0 }]);
+    setShowModal(false);
     loadData();
   };
 
@@ -170,7 +282,7 @@ export function OrdersPage() {
         </div>
         <button
           type="button"
-          onClick={() => setShowCreate(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0F2A4A] text-white text-xs font-semibold hover:bg-[#163a66] cursor-pointer"
         >
           <Plus className="w-4 h-4" /> Create Order
@@ -178,7 +290,7 @@ export function OrdersPage() {
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
-        <table className="w-full text-xs text-left min-w-[900px]">
+        <table className="w-full text-xs text-left min-w-[950px]">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
             <tr>
               <th className="px-4 py-3">Order #</th>
@@ -238,6 +350,13 @@ export function OrdersPage() {
                   </td>
                   <td className="px-4 py-3 text-slate-500">{formatDateTime(o.created_at)}</td>
                   <td className="px-4 py-3 text-right space-x-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(o)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold cursor-pointer"
+                    >
+                      <Edit2 className="w-3 h-3" /> Edit
+                    </button>
                     {o.order_status !== 'Cancelled' && !o.stock_deducted && (
                       <>
                         {!o.stock_reserved && (
@@ -275,70 +394,77 @@ export function OrdersPage() {
         </table>
       </div>
 
-      {/* Create Order Modal */}
-      {showCreate && (
+      {/* Create / Edit Order Modal */}
+      {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h2 className="text-lg font-bold text-[#0F2A4A]">Create New Order</h2>
-              <button type="button" onClick={() => setShowCreate(false)} className="p-1 text-slate-400">
+              <h2 className="text-lg font-bold text-[#0F2A4A]">
+                {editingOrder ? `Edit Order (${editingOrder.order_number})` : 'Create New Order'}
+              </h2>
+              <button type="button" onClick={() => setShowModal(false)} className="p-1 text-slate-400">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateOrder} className="mt-4 space-y-4 text-xs">
+            <form onSubmit={handleSaveOrder} className="mt-4 space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">School</label>
-                  <select
-                    value={schoolId}
-                    onChange={(e) => setSchoolId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
-                  >
-                    <option value="">Direct / No School</option>
+                  <label className="block font-semibold text-slate-600 mb-1">School (Type or Select)</label>
+                  <input
+                    list="order-schools-list"
+                    value={schoolInput}
+                    onChange={(e) => setSchoolInput(e.target.value)}
+                    placeholder="Type school name or select..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                  <datalist id="order-schools-list">
                     {schools.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.school_name}
-                      </option>
+                      <option key={s.id} value={s.school_name} />
                     ))}
-                  </select>
+                  </datalist>
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Customer</label>
-                  <select
-                    value={customerId}
-                    onChange={(e) => setCustomerId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 bg-white"
-                  >
-                    <option value="">Walk-in / School Account</option>
+                  <label className="block font-semibold text-slate-600 mb-1">Customer (Type or Select)</label>
+                  <input
+                    list="order-customers-list"
+                    value={customerInput}
+                    onChange={(e) => setCustomerInput(e.target.value)}
+                    placeholder="Type customer name or select..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                  <datalist id="order-customers-list">
                     {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.customer_name} ({c.phone})
-                      </option>
+                      <option key={c.id} value={c.customer_name} />
                     ))}
-                  </select>
+                  </datalist>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="font-semibold text-slate-600">Order Items</label>
-                  <button
-                    type="button"
-                    onClick={() => setItems((prev) => [...prev, { variant_id: '', qty: 1, unit_price: 0 }])}
-                    className="text-[#0F2A4A] font-bold hover:underline"
-                  >
-                    + Add Line
-                  </button>
+                  <label className="font-semibold text-slate-600">
+                    Order Items {editingOrder?.stock_deducted ? '(Locked after dispatch)' : ''}
+                  </label>
+                  {!editingOrder?.stock_deducted && (
+                    <button
+                      type="button"
+                      onClick={() => setItems((prev) => [...prev, { variant_id: '', qty: 1, unit_price: 0 }])}
+                      className="text-[#0F2A4A] font-bold hover:underline cursor-pointer"
+                    >
+                      + Add Line
+                    </button>
+                  )}
                 </div>
 
                 {items.map((it, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                     <select
                       required
+                      disabled={Boolean(editingOrder?.stock_deducted)}
                       value={it.variant_id}
                       onChange={(e) => handleVariantChange(idx, e.target.value)}
-                      className="col-span-7 rounded-xl border border-slate-300 px-2.5 py-2 bg-white"
+                      className="col-span-6 rounded-xl border border-slate-300 px-2.5 py-2 bg-white"
                     >
                       <option value="">Select Variant...</option>
                       {variants.map((v) => (
@@ -350,6 +476,7 @@ export function OrdersPage() {
                     <input
                       type="number"
                       min={1}
+                      disabled={Boolean(editingOrder?.stock_deducted)}
                       value={it.qty}
                       onChange={(e) =>
                         setItems((prev) =>
@@ -362,6 +489,7 @@ export function OrdersPage() {
                     <input
                       type="number"
                       min={0}
+                      disabled={Boolean(editingOrder?.stock_deducted)}
                       value={it.unit_price}
                       onChange={(e) =>
                         setItems((prev) =>
@@ -373,11 +501,50 @@ export function OrdersPage() {
                       className="col-span-3 rounded-xl border border-slate-300 px-2.5 py-2"
                       placeholder="Price ₹"
                     />
+                    {!editingOrder?.stock_deducted && items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                        className="col-span-1 p-1.5 text-red-500 hover:bg-red-50 rounded-lg cursor-pointer"
+                        title="Remove item"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Order Status</label>
+                  <select
+                    value={orderStatus}
+                    onChange={(e) => setOrderStatus(e.target.value as OrderStatus)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white"
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="Confirmed">Confirmed</option>
+                    <option value="Processing">Processing</option>
+                    <option value="Ready">Ready</option>
+                    <option value="Dispatched">Dispatched</option>
+                    <option value="Delivered">Delivered</option>
+                    <option value="Cancelled">Cancelled</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Payment Status</label>
+                  <select
+                    value={paymentStatus}
+                    onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
+                    className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white"
+                  >
+                    <option value="Unpaid">Unpaid</option>
+                    <option value="Partial">Partial</option>
+                    <option value="Paid">Paid</option>
+                    <option value="Refunded">Refunded</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Discount ₹</label>
                   <input
@@ -404,7 +571,7 @@ export function OrdersPage() {
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#0F2A4A] text-white font-semibold hover:bg-[#163a66] cursor-pointer"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-                Save Order
+                {editingOrder ? 'Update Order' : 'Save Order'}
               </button>
             </form>
           </div>
