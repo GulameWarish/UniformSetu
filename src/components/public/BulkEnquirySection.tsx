@@ -14,7 +14,7 @@ const bulkSchema = z.object({
   categories: z.string().min(2, 'Specify required uniform categories'),
   quantity: z.string().min(1, 'Enter approximate student quantity'),
   message: z.string().min(5, 'Share brief requirements'),
-  botcheck: z.string().optional(),
+  botcheck: z.union([z.string(), z.boolean()]).optional(),
 });
 
 type BulkFormValues = z.infer<typeof bulkSchema>;

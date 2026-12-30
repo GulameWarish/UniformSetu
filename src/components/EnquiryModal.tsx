@@ -13,7 +13,7 @@ const enquirySchema = z.object({
   product_interest: z.string().min(2, 'Please specify product interest'),
   quantity: z.string().min(1, 'Please specify approximate quantity'),
   message: z.string().min(5, 'Please include a short message'),
-  botcheck: z.string().optional(),
+  botcheck: z.union([z.string(), z.boolean()]).optional(),
 });
 
 export type EnquiryFormValues = z.infer<typeof enquirySchema>;
