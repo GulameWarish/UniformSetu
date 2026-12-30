@@ -30,7 +30,7 @@ export function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">
+    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col justify-center items-center p-4">
       <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-xl p-8">
         <div className="flex justify-center mb-6">
           <BrandLogo variant="dark" showTagline />
