@@ -42,6 +42,7 @@ export function EnquiryForm({ defaultProduct = '', onSuccess }: EnquiryFormProps
 
   const onSubmit = async (values: EnquiryFormValues) => {
     if (values.botcheck) return; // Honeypot spam protection
+    const { botcheck: _botcheck, ...cleanValues } = values;
 
     const accessKey = import.meta.env.VITE_WEB3FORMS_ACCESS_KEY as string | undefined;
     if (!accessKey || accessKey.includes('your-web3forms')) {
@@ -58,19 +59,23 @@ export function EnquiryForm({ defaultProduct = '', onSuccess }: EnquiryFormProps
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
           access_key: accessKey,
-          subject: `UniformSetu Enquiry: ${values.product_interest} (${values.school_name})`,
+          subject: `UniformSetu Enquiry: ${cleanValues.product_interest} (${cleanValues.school_name})`,
           from_name: 'UniformSetu Website',
-          ...values,
+          ...cleanValues,
         }),
       });
-      const result = await response.json();
-      if (result.success) {
+      const raw = await response.text();
+      const result = raw ? JSON.parse(raw) : {};
+      if (response.ok && result.success) {
         setSubmitted(true);
         showToast('Your enquiry has been sent! Our team will contact you shortly.', 'success');
         reset();
         onSuccess?.();
       } else {
-        showToast(result.message || 'Unable to submit enquiry. Please try again.', 'error');
+        showToast(
+          result.message || `Unable to submit enquiry (HTTP ${response.status}).`,
+          'error'
+        );
       }
     } catch {
       showToast('Network error while submitting enquiry. Please try again.', 'error');

@@ -39,6 +39,7 @@ export function BulkEnquirySection({ defaultCategory = '' }: { defaultCategory?:
 
   const onSubmit = async (values: BulkFormValues) => {
     if (values.botcheck) return;
+    const { botcheck: _botcheck, ...cleanValues } = values;
     const accessKey = import.meta.env.VITE_WEB3FORMS_ACCESS_KEY as string | undefined;
     if (!accessKey || accessKey.includes('your-web3forms')) {
       showToast('Web3Forms access key is not configured.', 'error');
@@ -51,18 +52,22 @@ export function BulkEnquirySection({ defaultCategory = '' }: { defaultCategory?:
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
           access_key: accessKey,
-          subject: `UniformSetu Institutional Quote: ${values.school_name} (${values.city})`,
+          subject: `UniformSetu Institutional Quote: ${cleanValues.school_name} (${cleanValues.city})`,
           from_name: 'UniformSetu Institutional Portal',
-          ...values,
+          ...cleanValues,
         }),
       });
-      const data = await res.json();
-      if (data.success) {
+      const raw = await res.text();
+      const data = raw ? JSON.parse(raw) : {};
+      if (res.ok && data.success) {
         setSubmitted(true);
         showToast('Institutional quote request sent!', 'success');
         reset();
       } else {
-        showToast(data.message || 'Submission failed.', 'error');
+        showToast(
+          data.message || `Web3Forms rejected request (HTTP ${res.status}). Check domain settings in Web3Forms.`,
+          'error'
+        );
       }
     } catch {
       showToast('Network error while submitting request.', 'error');
